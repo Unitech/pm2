@@ -103,6 +103,12 @@ To list all running applications:
 $ pm2 list
 ```
 
+To list only applications in a given namespace:
+
+```bash
+$ pm2 list --namespace my-apps
+```
+
 Managing apps is straightforward:
 
 ```bash
