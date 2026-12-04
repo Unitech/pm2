@@ -190,3 +190,28 @@ describe('Vendored cli-tableau', function() {
     });
   });
 });
+describe('PM2 process list layout', function () {
+  it('shows the full table on a narrow terminal when requested', function () {
+    var list = require('../../lib/API/UX/pm2-ls');
+    var descriptor = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+    var originalLog = console.log;
+    var output = [];
+    Object.defineProperty(process.stdout, 'columns', { configurable: true, value: 70 });
+    console.log = function (line) { output.push(line); };
+
+    try {
+      list([], {});
+      output.join('\n').should.not.containEql('namespace');
+      output = [];
+      list([], { wide: true });
+      output.join('\n').should.containEql('namespace');
+      output.join('\n').should.containEql('watching');
+    } finally {
+      console.log = originalLog;
+      if (descriptor)
+        Object.defineProperty(process.stdout, 'columns', descriptor);
+      else
+        delete process.stdout.columns;
+    }
+  });
+});
