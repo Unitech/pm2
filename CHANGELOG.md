@@ -1,3 +1,9 @@
+## 7.1.4
+
+### Bug Fixes
+
+- `ws` 8.23.1 (GHSA-37g9-w4hg-h9qr) #6187
+
 ## 7.1.3
 
 ### Bug Fixes

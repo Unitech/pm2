@@ -145,7 +145,7 @@
     "readdirp": "3.6.0",
     "semver": "7.7.2",
     "tx2": "1.0.5",
-    "ws": "8.21.0"
+    "ws": "8.23.1"
   },
   "optionalDependencies": {
     "fsevents": "2.3.3"
