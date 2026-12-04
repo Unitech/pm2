@@ -56,3 +56,55 @@ describe('Modules programmatic testing', function() {
     });
   });
 });
+
+describe('Module installer without npm', function () {
+  it('should use pnpm when it is the only available installer', async function () {
+    var assert = require('node:assert/strict');
+    var childProcess = require('node:child_process');
+    var fs = require('node:fs');
+    var os = require('node:os');
+    var path = require('node:path');
+    var mocked = require('node:test').mock;
+    var constants = require('../../constants');
+    var modulePath = require.resolve('../../lib/API/Modules/NPM');
+    var original = require.cache[modulePath];
+    var oldPath = process.env.PATH;
+    var oldModulePath = constants.DEFAULT_MODULE_PATH;
+    var cwd = process.cwd();
+    var folder = fs.mkdtempSync(path.join(os.tmpdir(), 'pm2-pnpm-'));
+    var pnpm = process.platform === 'win32' ? 'pnpm.exe' : 'pnpm';
+    fs.writeFileSync(path.join(folder, pnpm), '', { mode: 0o755 });
+
+    try {
+      process.env.PATH = folder;
+      constants.DEFAULT_MODULE_PATH = folder;
+      delete require.cache[modulePath];
+
+      var command = await new Promise(function (resolve, reject) {
+        mocked.method(childProcess, 'spawn', function (file, args, options) {
+          resolve({ file, args, options });
+          return new (require('node:events').EventEmitter)();
+        });
+        require(modulePath).install({}, 'pm2-pnpm-test', {}, reject);
+      });
+      assert.equal(command.file && path.basename(command.file).toLowerCase(), pnpm);
+      assert.deepEqual(command.args, ['add', 'pm2-pnpm-test']);
+      assert.equal(command.options.cwd, path.join(folder, 'pm2-pnpm-test'));
+
+      fs.unlinkSync(path.join(folder, pnpm));
+      await assert.rejects(new Promise(function (resolve, reject) {
+        require(modulePath).install({}, 'pm2-pnpm-test', {}, function (err) {
+          if (err) return reject(err);
+          resolve();
+        });
+      }), /Module installation requires npm, Bun, or a standalone pnpm executable/);
+    } finally {
+      mocked.restoreAll();
+      require.cache[modulePath] = original;
+      constants.DEFAULT_MODULE_PATH = oldModulePath;
+      process.env.PATH = oldPath;
+      process.chdir(cwd);
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
