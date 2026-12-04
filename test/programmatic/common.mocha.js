@@ -28,6 +28,32 @@ describe('Common utilities', function () {
     })
   })
 
+  describe('Explicit config file parsing', function () {
+    it('should load a JavaScript ecosystem file with an arbitrary name', function () {
+      var fs = require('fs');
+      var os = require('os');
+      var directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pm2-config-'));
+      var file = path.join(directory, 'ecosystem.dev.cjs');
+      var config = { apps: [{ name: 'api', script: 'api.js' }, { name: 'worker', script: 'worker.js' }] };
+      var source = 'module.exports = ' + JSON.stringify(config);
+
+      try {
+        fs.writeFileSync(file, source);
+        should(Common.isConfigFile(file)).be.null();
+        should(Common.parseConfig(source, file, true)).eql(config);
+      } finally {
+        delete require.cache[file];
+        fs.unlinkSync(file);
+        fs.rmdirSync(directory);
+      }
+    });
+
+    it('should reject unsupported explicit configuration formats', function () {
+      (function () { Common.parseConfig('value', 'unknown.txt', true); })
+        .should.throw(/Unsupported ecosystem configuration file/);
+    });
+  });
+
   describe('Config file candidates', function () {
     it('should return an array with well-known file extensions', function () {
       var result = Common.getConfigFileCandidates('ecosystem');

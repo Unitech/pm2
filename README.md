@@ -91,6 +91,12 @@ $ pm2 start app.py
 
 Your app is now daemonized, monitored and kept alive forever.
 
+To start apps from a JavaScript ecosystem file with a custom name, pass it explicitly:
+
+```bash
+$ pm2 start --config ecosystem.dev.js
+```
+
 ### Managing Applications
 
 Once applications are started you can manage them easily:
