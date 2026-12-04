@@ -97,10 +97,11 @@ Once applications are started you can manage them easily:
 
 ![Process listing](https://github.com/Unitech/pm2/raw/master/pres/pm2-ls-v2.png)
 
-To list all running applications:
+To list all running applications, use `pm2 list`. On narrow terminals, PM2 hides some table columns. Run `pm2 list --wide` to show every column:
 
 ```bash
 $ pm2 list
+$ pm2 list --wide
 ```
 
 Managing apps is straightforward:
