@@ -2,6 +2,7 @@
 
 process.chdir(__dirname);
 
+var UX = require('../../lib/API/UX');
 var PM2 = require('../..');
 var should = require('should');
 
@@ -149,3 +150,41 @@ describe('NAMESPACE app management', function() {
   })
 
 })
+
+describe('Namespace process listing', function() {
+  it('should display only processes in the requested namespace', function() {
+    var ns1 = { pm2_env: { namespace: 'NS1' } };
+    var ns2 = { pm2_env: { namespace: 'NS2' } };
+    var processes = [ns1, ns2];
+    var displayed;
+    var api = Object.create(PM2.custom.prototype);
+    api.exitCli = function() {};
+    api.Client = {
+      executeRemote: function(method, args, callback) {
+        callback(null, method === 'getMonitorData' ? processes : null);
+      }
+    };
+
+    var originalList = UX.list;
+    var originalListMin = UX.list_min;
+    var originalUsage = process.env.PM2_USAGE;
+    UX.list = UX.list_min = function(list) { displayed = list; };
+    process.env.PM2_USAGE = 'CLI';
+
+    try {
+      api.list({});
+      should(displayed).eql(processes);
+      api.list({ namespace: 'NS1' });
+      should(displayed).eql([ns1]);
+      api.list({ namespace: 'missing' });
+      should(displayed).eql([]);
+    } finally {
+      UX.list = originalList;
+      UX.list_min = originalListMin;
+      if (originalUsage === undefined)
+        delete process.env.PM2_USAGE;
+      else
+        process.env.PM2_USAGE = originalUsage;
+    }
+  });
+});
