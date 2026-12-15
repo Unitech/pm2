@@ -4,6 +4,8 @@ process.chdir(__dirname);
 
 var PM2 = require('../..');
 var should = require('should');
+var path = require('path');
+var spawnSync = require('child_process').spawnSync;
 
 describe('NAMESPACE app management', function() {
   var pm2 = new PM2.custom({
@@ -57,6 +59,39 @@ describe('NAMESPACE app management', function() {
       })
     })
   })
+
+  it('should list processes filtered by namespace', function(done) {
+    pm2.list({ namespace: 'NS1' }, function(err, list) {
+      should(err).be.null();
+      should(list.length).eql(2);
+      list.forEach(l => should(l.pm2_env.namespace).eql('NS1'));
+
+      pm2.list({ namespace: 'UNKNOWN' }, function(err, list) {
+        should(err).be.null();
+        should(list).eql([]);
+
+        pm2.list(function(err, list) {
+          should(err).be.null();
+          should(list.length).eql(4);
+          done();
+        });
+      });
+    });
+  });
+
+  it('should list processes filtered by namespace (CLI)', function() {
+    var pm2Bin = path.resolve(__dirname, '../../bin/pm2');
+
+    var out = spawnSync(process.execPath, [pm2Bin, 'ls', 'NS1'], { encoding: 'utf8' });
+    out.status.should.eql(0);
+    out.stdout.should.match(/echo1-ns1/);
+    out.stdout.should.not.match(/echo1-ns2/);
+
+    var outFlag = spawnSync(process.execPath, [pm2Bin, 'ls', '--namespace', 'NS2'], { encoding: 'utf8' });
+    outFlag.status.should.eql(0);
+    outFlag.stdout.should.match(/echo1-ns2/);
+    outFlag.stdout.should.not.match(/echo1-ns1/);
+  });
 
   it('should restart only app in NS1', function(done) {
     pm2.restart('NS1', () => {
