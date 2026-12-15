@@ -145,6 +145,13 @@ export function describe(process: string|number, errback: ErrProcDescsCallback):
  * @param errback
  */
 export function list(errback: ErrProcDescsCallback): void;
+/**
+ * Gets the list of running processes being managed by pm2.
+ * @param options - An object containing configuration
+ * @param options.namespace - Only list processes in this namespace
+ * @param errback
+ */
+export function list(options: ListOptions, errback: ErrProcDescsCallback): void;
 
 /**
  * Writes the process list to a json file at the path in the DUMP_FILE_PATH environment variable
@@ -637,6 +644,13 @@ export interface StartOptions {
    * (Default: false) Docker daemon mode.
    */
   dockerdaemon?: boolean;
+}
+
+interface ListOptions {
+  /**
+   * Only list processes in this namespace.
+   */
+  namespace?: string;
 }
 
 interface ReloadOptions {
