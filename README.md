@@ -192,7 +192,7 @@ $ pm2 flush               # Flush all logs
 $ pm2 reloadLogs          # Reload all logs
 ```
 
-PM2 can fall back to pnpm for registry module installs when Bun and npm are unavailable. On Windows, this fallback requires the standalone `pnpm.exe` on your PATH.
+PM2 can fall back to pnpm for registry module installs when Bun and npm are unavailable. On Windows, both `pnpm.cmd` and `pnpm.exe` on PATH are supported.
 
 To enable log rotation install the following module
 

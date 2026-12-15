@@ -58,53 +58,111 @@ describe('Modules programmatic testing', function() {
 });
 
 describe('Module installer without npm', function () {
-  it('should use pnpm when it is the only available installer', async function () {
-    var assert = require('node:assert/strict');
-    var childProcess = require('node:child_process');
-    var fs = require('node:fs');
-    var os = require('node:os');
-    var path = require('node:path');
-    var mocked = require('node:test').mock;
-    var constants = require('../../constants');
-    var modulePath = require.resolve('../../lib/API/Modules/NPM');
-    var original = require.cache[modulePath];
-    var oldPath = process.env.PATH;
-    var oldModulePath = constants.DEFAULT_MODULE_PATH;
-    var cwd = process.cwd();
-    var folder = fs.mkdtempSync(path.join(os.tmpdir(), 'pm2-pnpm-'));
-    var pnpm = process.platform === 'win32' ? 'pnpm.exe' : 'pnpm';
+  var assert = require('node:assert/strict');
+  var childProcess = require('node:child_process');
+  var fs = require('node:fs');
+  var os = require('node:os');
+  var path = require('node:path');
+  var constants = require('../../constants');
+  var modulePath = require.resolve('../../lib/API/Modules/NPM');
+  var original, oldPath, oldModulePath, cwd, folder, spawn;
+
+  beforeEach(function () {
+    original = require.cache[modulePath];
+    oldPath = process.env.PATH;
+    oldModulePath = constants.DEFAULT_MODULE_PATH;
+    cwd = process.cwd();
+    spawn = childProcess.spawn;
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), 'pm2-pnpm-'));
+    constants.DEFAULT_MODULE_PATH = folder;
+    delete require.cache[modulePath];
+  });
+
+  afterEach(function () {
+    this.timeout(60000);
+    childProcess.spawn = spawn;
+    if (original) require.cache[modulePath] = original;
+    else delete require.cache[modulePath];
+    constants.DEFAULT_MODULE_PATH = oldModulePath;
+    process.env.PATH = oldPath;
+    process.chdir(cwd);
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('should report a missing installer', function (done) {
+    process.env.PATH = folder;
+    require(modulePath).install({}, 'pm2-pnpm-test', {}, function (err) {
+      assert.match(err.message, /requires npm, Bun, or pnpm/);
+      done();
+    });
+  });
+
+  it('should find pnpm and report a spawn error only once', function (done) {
+    var pnpm = constants.IS_WINDOWS ? 'pnpm.cmd' : 'pnpm';
     fs.writeFileSync(path.join(folder, pnpm), '', { mode: 0o755 });
-
-    try {
-      process.env.PATH = folder;
-      constants.DEFAULT_MODULE_PATH = folder;
-      delete require.cache[modulePath];
-
-      var command = await new Promise(function (resolve, reject) {
-        mocked.method(childProcess, 'spawn', function (file, args, options) {
-          resolve({ file, args, options });
-          return new (require('node:events').EventEmitter)();
-        });
-        require(modulePath).install({}, 'pm2-pnpm-test', {}, reject);
+    process.env.PATH = folder;
+    var failure = new Error('failed to spawn pnpm');
+    var calls = 0;
+    childProcess.spawn = function (file, args, options) {
+      if (constants.IS_WINDOWS) {
+        assert.equal(path.basename(options.env.PM2_PNPM).toLowerCase(), pnpm);
+        assert.equal(options.env.PM2_PACKAGE, 'pm2-pnpm-test');
+      } else {
+        assert.equal(path.basename(file), pnpm);
+        assert.deepEqual(args, ['add', 'pm2-pnpm-test']);
+      }
+      assert.equal(options.cwd, path.join(folder, 'pm2-pnpm-test'));
+      assert.equal(!!options.shell, !!constants.IS_WINDOWS);
+      var child = new (require('node:events').EventEmitter)();
+      process.nextTick(function () {
+        child.emit('error', failure);
+        assert.equal(calls, 1);
+        child.emit('close', -1);
+        assert.equal(calls, 1);
+        done();
       });
-      assert.equal(command.file && path.basename(command.file).toLowerCase(), pnpm);
-      assert.deepEqual(command.args, ['add', 'pm2-pnpm-test']);
-      assert.equal(command.options.cwd, path.join(folder, 'pm2-pnpm-test'));
+      return child;
+    };
+    require(modulePath).install({}, 'pm2-pnpm-test', {}, function (err) {
+      assert.equal(err, failure);
+      calls++;
+    });
+  });
 
-      fs.unlinkSync(path.join(folder, pnpm));
-      await assert.rejects(new Promise(function (resolve, reject) {
-        require(modulePath).install({}, 'pm2-pnpm-test', {}, function (err) {
-          if (err) return reject(err);
-          resolve();
-        });
-      }), /Module installation requires npm, Bun, or a standalone pnpm executable/);
+  it('should install and start a module with real pnpm', async function () {
+    this.timeout(150000);
+    var which = require('../../lib/tools/which');
+    if (!which('pnpm')) return this.skip();
+
+    // Hide other installers during selection without removing node from pnpm's PATH.
+    var lookup = require.cache[require.resolve('../../lib/tools/which')];
+    var installer;
+    try {
+      lookup.exports = function (name) {
+        return name === 'pnpm' ? which(name) : null;
+      };
+      installer = require(modulePath);
     } finally {
-      mocked.restoreAll();
-      require.cache[modulePath] = original;
-      constants.DEFAULT_MODULE_PATH = oldModulePath;
-      process.env.PATH = oldPath;
-      process.chdir(cwd);
-      fs.rmSync(folder, { recursive: true, force: true });
+      lookup.exports = which;
+    }
+
+    var pm2 = new PM2.custom({ daemon_mode: true });
+    var name = 'pm2-server-monit';
+    try {
+      await new Promise(function (resolve, reject) {
+        pm2.connect(function (err) { if (err) reject(err); else resolve(); });
+      });
+      var apps = await new Promise(function (resolve, reject) {
+        installer.install(pm2, name, {}, function (err, result) {
+          if (err) return reject(err);
+          resolve(result);
+        });
+      });
+      assert.ok(fs.existsSync(path.join(folder, name, 'node_modules', name, 'package.json')));
+      assert.equal(apps[0].pm2_env.status, 'online');
+    } finally {
+      await new Promise(function (resolve) { pm2.uninstall(name, resolve); });
+      await new Promise(function (resolve) { pm2.kill(resolve); });
     }
   });
 });
