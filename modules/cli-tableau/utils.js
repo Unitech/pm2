@@ -19,7 +19,47 @@ exports.repeat = function (str, times) {
 
 exports.truncate = function (str, length, chr) {
   chr = chr || '…'
-  return str.length >= length ? str.substr(0, length - chr.length) + chr : str
+  str = '' + (str != null ? str : '')
+
+  if (exports.strlen(str) < length)
+    return str
+
+  var target = Math.max(0, length - exports.strlen(chr))
+  var out = ''
+  var visible = 0
+  var index = 0
+  var hasAnsi = false
+  var re = new RegExp(ANSI_ESCAPE.source, 'g')
+  var match
+
+  while ((match = re.exec(str)) !== null) {
+    var text = str.slice(index, match.index)
+    for (var i = 0; i < text.length && visible < target; i++) {
+      out += text[i]
+      visible++
+    }
+    if (visible < target) {
+      out += match[0]
+      hasAnsi = true
+    } else {
+      break
+    }
+    index = re.lastIndex
+  }
+
+  if (visible < target) {
+    var rest = str.slice(index)
+    for (var j = 0; j < rest.length && visible < target; j++) {
+      out += rest[j]
+      visible++
+    }
+  }
+
+  // close styles opened before the cut so color does not leak into the next column
+  if (hasAnsi)
+    out += '\u001b[0m'
+
+  return out + chr
 }
 
 /**
@@ -55,9 +95,16 @@ exports.options = options
 //
 // see: http://en.wikipedia.org/wiki/ANSI_escape_code
 //
+// ANSI escape sequences (CSI/SGR, OSC and simple escapes) are not visible
+// terminal characters and must not count towards column width.
+var ANSI_ESCAPE = /(?:\u001b\[[0-?]*[ -\/]*[@-~]|\u009b[0-?]*[ -\/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-_])/g
+
+function stripAnsi (str) {
+  return ('' + (str != null ? str : '')).replace(ANSI_ESCAPE, '')
+}
+
 exports.strlen = function (str) {
-  var code = /\u001b\[(?:\d*;){0,5}\d*m/g
-  var stripped = ('' + (str != null ? str : '')).replace(code, '')
+  var stripped = stripAnsi(str)
   var split = stripped.split('\n')
   return split.reduce(function (memo, s) { return (s.length > memo) ? s.length : memo }, 0)
 }

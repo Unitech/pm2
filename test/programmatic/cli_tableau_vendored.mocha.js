@@ -14,6 +14,7 @@ var VENDORED_DIR = path.join(ROOT, 'modules/cli-tableau');
 var UPSTREAM_VERSION = '2.0.1';
 
 var Table = require('../../modules/cli-tableau');
+var utils = require('../../modules/cli-tableau/utils');
 var Upstream = require('cli-tableau');
 var UPSTREAM_DIR = path.dirname(require.resolve('cli-tableau/package.json'));
 
@@ -132,6 +133,36 @@ describe('Vendored cli-tableau', function() {
     });
   });
 
+  describe('ANSI-aware truncation', function() {
+    it('truncates colored cells on visible width and closes styles', function() {
+      var truncated = utils.truncate(ansis.green.bold('waiting restart'), 9);
+      utils.strlen(truncated).should.eql(9);
+      strip(truncated).should.eql('waiting …');
+      truncated.indexOf('\u001b[0m').should.not.eql(-1);
+    });
+
+    it('keeps colored rows aligned when a cell reaches the column width', function() {
+      var table = new Table({
+        head: ['id', 'name', 'status', 'user'],
+        colWidths: [5, 12, 11, 10],
+        style: PM2_STYLE()
+      });
+      table.push([
+        ansis.bold.cyan('0'),
+        'app',
+        ansis.red.bold('one-launch-status'),
+        ansis.bold('a-very-long-username')
+      ]);
+      var lines = strip(table.toString()).split('\n');
+      var expectedColumns = lines[1].split('│').length;
+      lines.forEach(function(line) {
+        if (line.indexOf('│') !== -1)
+          line.split('│').length.should.eql(expectedColumns);
+        line.length.should.eql(lines[0].length);
+      });
+    });
+  });
+
   describe('guards', function() {
     // require(), require.resolve(), import() and static import of cli-tableau/chalk (or subpaths)
     var VENDORED_REQUIRE = /(require(\.resolve)?|import)\(\s*['"](cli-tableau|chalk)(\/[^'"]*)?['"]|from\s+['"](cli-tableau|chalk)(\/[^'"]*)?['"]/;
@@ -172,7 +203,74 @@ describe('Vendored cli-tableau', function() {
           ["    // an own __proto__ key (JSON.parse) would recurse into Object.prototype\n" +
            "    if (p === '__proto__' || p === 'constructor' || p === 'prototype') {\n" +
            "      continue\n" +
-           "    }\n", '']
+           "    }\n", ''],
+          ["exports.truncate = function (str, length, chr) {\n" +
+           "  chr = chr || '…'\n" +
+           "  str = '' + (str != null ? str : '')\n" +
+           "\n" +
+           "  if (exports.strlen(str) < length)\n" +
+           "    return str\n" +
+           "\n" +
+           "  var target = Math.max(0, length - exports.strlen(chr))\n" +
+           "  var out = ''\n" +
+           "  var visible = 0\n" +
+           "  var index = 0\n" +
+           "  var hasAnsi = false\n" +
+           "  var re = new RegExp(ANSI_ESCAPE.source, 'g')\n" +
+           "  var match\n" +
+           "\n" +
+           "  while ((match = re.exec(str)) !== null) {\n" +
+           "    var text = str.slice(index, match.index)\n" +
+           "    for (var i = 0; i < text.length && visible < target; i++) {\n" +
+           "      out += text[i]\n" +
+           "      visible++\n" +
+           "    }\n" +
+           "    if (visible < target) {\n" +
+           "      out += match[0]\n" +
+           "      hasAnsi = true\n" +
+           "    } else {\n" +
+           "      break\n" +
+           "    }\n" +
+           "    index = re.lastIndex\n" +
+           "  }\n" +
+           "\n" +
+           "  if (visible < target) {\n" +
+           "    var rest = str.slice(index)\n" +
+           "    for (var j = 0; j < rest.length && visible < target; j++) {\n" +
+           "      out += rest[j]\n" +
+           "      visible++\n" +
+           "    }\n" +
+           "  }\n" +
+           "\n" +
+           "  // close styles opened before the cut so color does not leak into the next column\n" +
+           "  if (hasAnsi)\n" +
+           "    out += '\\u001b[0m'\n" +
+           "\n" +
+           "  return out + chr\n" +
+           "}\n",
+           "exports.truncate = function (str, length, chr) {\n" +
+           "  chr = chr || '…'\n" +
+           "  return str.length >= length ? str.substr(0, length - chr.length) + chr : str\n" +
+           "}\n"],
+          ["// ANSI escape sequences (CSI/SGR, OSC and simple escapes) are not visible\n" +
+           "// terminal characters and must not count towards column width.\n" +
+           "var ANSI_ESCAPE = /(?:\\u001b\\[[0-?]*[ -\\/]*[@-~]|\\u009b[0-?]*[ -\\/]*[@-~]|\\u001b\\][^\\u0007\\u001b]*(?:\\u0007|\\u001b\\\\)|\\u001b[@-_])/g\n" +
+           "\n" +
+           "function stripAnsi (str) {\n" +
+           "  return ('' + (str != null ? str : '')).replace(ANSI_ESCAPE, '')\n" +
+           "}\n" +
+           "\n" +
+           "exports.strlen = function (str) {\n" +
+           "  var stripped = stripAnsi(str)\n" +
+           "  var split = stripped.split('\\n')\n" +
+           "  return split.reduce(function (memo, s) { return (s.length > memo) ? s.length : memo }, 0)\n" +
+           "}\n",
+           "exports.strlen = function (str) {\n" +
+           "  var code = /\\u001b\\[(?:\\d*;){0,5}\\d*m/g\n" +
+           "  var stripped = ('' + (str != null ? str : '')).replace(code, '')\n" +
+           "  var split = stripped.split('\\n')\n" +
+           "  return split.reduce(function (memo, s) { return (s.length > memo) ? s.length : memo }, 0)\n" +
+           "}\n"]
         ]
       };
       Object.keys(PATCHES).forEach(function(file) {
