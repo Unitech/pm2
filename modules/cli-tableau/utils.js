@@ -29,6 +29,7 @@ exports.truncate = function (str, length, chr) {
   var visible = 0
   var index = 0
   var hasAnsi = false
+  var osc8Open = false
   var re = new RegExp(ANSI_ESCAPE.source, 'g')
   var match
 
@@ -39,6 +40,11 @@ exports.truncate = function (str, length, chr) {
       visible++
     }
     if (visible < target) {
+      var state = osc8State(match[0])
+      if (state === 'open')
+        osc8Open = true
+      else if (state === 'close')
+        osc8Open = false
       out += match[0]
       hasAnsi = true
     } else {
@@ -55,7 +61,10 @@ exports.truncate = function (str, length, chr) {
     }
   }
 
-  // close styles opened before the cut so color does not leak into the next column
+  // close hyperlinks and styles opened before the cut so they do not leak into
+  // the next column
+  if (osc8Open)
+    out += '\u001b]8;;\u001b\\'
   if (hasAnsi)
     out += '\u001b[0m'
 
@@ -101,6 +110,13 @@ var ANSI_ESCAPE = /(?:\u001b\[[0-?]*[ -\/]*[@-~]|\u009b[0-?]*[ -\/]*[@-~]|\u001b
 
 function stripAnsi (str) {
   return ('' + (str != null ? str : '')).replace(ANSI_ESCAPE, '')
+}
+
+// OSC 8 hyperlink: ESC ] 8 ; params ; URI (BEL | ST). An empty URI closes it.
+function osc8State (seq) {
+  var parts = /^\u001b\]8;[^;]*;(.*?)(?:\u0007|\u001b\\)$/.exec(seq)
+  if (!parts) return null
+  return parts[1].length ? 'open' : 'close'
 }
 
 exports.strlen = function (str) {

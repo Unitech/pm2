@@ -134,11 +134,27 @@ describe('Vendored cli-tableau', function() {
   });
 
   describe('ANSI-aware truncation', function() {
+    var ESC = '\u001b';
+    var RESET = ESC + '[0m';
+    var RED_BOLD = ESC + '[1m' + ESC + '[31m';
+    var CYAN_BOLD = ESC + '[1m' + ESC + '[36m';
+    var BOLD = ESC + '[1m';
+
     it('truncates colored cells on visible width and closes styles', function() {
-      var truncated = utils.truncate(ansis.green.bold('waiting restart'), 9);
+      var truncated = utils.truncate(RED_BOLD + 'waiting restart' + RESET, 9);
       utils.strlen(truncated).should.eql(9);
       strip(truncated).should.eql('waiting …');
-      truncated.indexOf('\u001b[0m').should.not.eql(-1);
+      truncated.indexOf(RESET).should.not.eql(-1);
+    });
+
+    it('closes OSC 8 hyperlinks cut by truncation', function() {
+      var open = ESC + ']8;;https://example.com' + ESC + '\\';
+      var close = ESC + ']8;;' + ESC + '\\';
+      var truncated = utils.truncate(open + 'abcdefghij' + close, 5);
+      utils.strlen(truncated).should.eql(5);
+      truncated.indexOf(open).should.not.eql(-1);
+      truncated.indexOf(close).should.be.above(truncated.indexOf(open));
+      truncated.indexOf(close).should.be.below(truncated.indexOf('…'));
     });
 
     it('keeps colored rows aligned when a cell reaches the column width', function() {
@@ -148,10 +164,10 @@ describe('Vendored cli-tableau', function() {
         style: PM2_STYLE()
       });
       table.push([
-        ansis.bold.cyan('0'),
+        CYAN_BOLD + '0' + RESET,
         'app',
-        ansis.red.bold('one-launch-status'),
-        ansis.bold('a-very-long-username')
+        RED_BOLD + 'one-launch-status' + RESET,
+        BOLD + 'a-very-long-username' + RESET
       ]);
       var lines = strip(table.toString()).split('\n');
       var expectedColumns = lines[1].split('│').length;
@@ -204,6 +220,66 @@ describe('Vendored cli-tableau', function() {
            "    if (p === '__proto__' || p === 'constructor' || p === 'prototype') {\n" +
            "      continue\n" +
            "    }\n", ''],
+          ["  var index = 0\n" +
+           "  var hasAnsi = false\n" +
+           "  var osc8Open = false\n" +
+           "  var re = new RegExp(ANSI_ESCAPE.source, 'g')\n" +
+           "  var match\n" +
+           "\n" +
+           "  while ((match = re.exec(str)) !== null) {\n" +
+           "    var text = str.slice(index, match.index)\n" +
+           "    for (var i = 0; i < text.length && visible < target; i++) {\n" +
+           "      out += text[i]\n" +
+           "      visible++\n" +
+           "    }\n" +
+           "    if (visible < target) {\n" +
+           "      var state = osc8State(match[0])\n" +
+           "      if (state === 'open')\n" +
+           "        osc8Open = true\n" +
+           "      else if (state === 'close')\n" +
+           "        osc8Open = false\n" +
+           "      out += match[0]\n" +
+           "      hasAnsi = true\n" +
+           "    } else {\n" +
+           "      break\n" +
+           "    }\n" +
+           "    index = re.lastIndex\n" +
+           "  }\n",
+           "  var index = 0\n" +
+           "  var hasAnsi = false\n" +
+           "  var re = new RegExp(ANSI_ESCAPE.source, 'g')\n" +
+           "  var match\n" +
+           "\n" +
+           "  while ((match = re.exec(str)) !== null) {\n" +
+           "    var text = str.slice(index, match.index)\n" +
+           "    for (var i = 0; i < text.length && visible < target; i++) {\n" +
+           "      out += text[i]\n" +
+           "      visible++\n" +
+           "    }\n" +
+           "    if (visible < target) {\n" +
+           "      out += match[0]\n" +
+           "      hasAnsi = true\n" +
+           "    } else {\n" +
+           "      break\n" +
+           "    }\n" +
+           "    index = re.lastIndex\n" +
+           "  }\n"],
+          ["  // close hyperlinks and styles opened before the cut so they do not leak into\n" +
+           "  // the next column\n" +
+           "  if (osc8Open)\n" +
+           "    out += '\\u001b]8;;\\u001b\\\\'\n" +
+           "  if (hasAnsi)\n" +
+           "    out += '\\u001b[0m'\n",
+           "  // close styles opened before the cut so color does not leak into the next column\n" +
+           "  if (hasAnsi)\n" +
+           "    out += '\\u001b[0m'\n"],
+          ["\n// OSC 8 hyperlink: ESC ] 8 ; params ; URI (BEL | ST). An empty URI closes it.\n" +
+           "function osc8State (seq) {\n" +
+           "  var parts = /^\\u001b\\]8;[^;]*;(.*?)(?:\\u0007|\\u001b\\\\)$/.exec(seq)\n" +
+           "  if (!parts) return null\n" +
+           "  return parts[1].length ? 'open' : 'close'\n" +
+           "}\n",
+           ""],
           ["exports.truncate = function (str, length, chr) {\n" +
            "  chr = chr || '…'\n" +
            "  str = '' + (str != null ? str : '')\n" +
