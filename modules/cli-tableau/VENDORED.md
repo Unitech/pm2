@@ -31,6 +31,10 @@ Dropped: `package.json` (so SBOM / SCA scanners don't report a `cli-tableau@2.0.
    the rest of pm2 (drops chalk 3.0.0 and its 5 dependencies)
 2. `index.js`: default border style `grey` -> `gray` (same SGR code, ansis has no `grey`)
 3. `utils.js`: `options()` skips the `__proto__`, `constructor` and `prototype` keys
+4. `utils.js`: `strlen()` and `truncate()` are ANSI-aware (full CSI/SGR/OSC
+   escape sequences, width is measured on visible characters and truncated
+   styles/hyperlinks are closed) so colored cells that reach the column
+   width do not corrupt the table layout (issue #6128)
 
 Checked by `test/programmatic/cli_tableau_vendored.mocha.js` against upstream
 2.0.1 (devDependency, test reference only).
