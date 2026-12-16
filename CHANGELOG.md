@@ -1,3 +1,9 @@
+## 7.1.5
+
+### Bug Fixes
+
+- `increment_var` is kept on reload and restart from an ecosystem file (all instances used to get the base value) #4502
+
 ## 7.1.4
 
 ### Bug Fixes

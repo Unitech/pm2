@@ -64,6 +64,16 @@ should "start one process with NODE_APP_INSTANCE at 1" "NODE_APP_INSTANCE: 1" 1
 should "start one process with PORT at 3000" "PORT: 3000" 2
 should "start one process with PORT at 3001" "PORT: 3001" 2
 
+$pm2 reload ecosystem.json --only sample-increment --update-env
+
+should "keep PORT at 3000 after reload" "PORT: 3000" 2
+should "keep PORT at 3001 after reload" "PORT: 3001" 2
+
+$pm2 restart ecosystem.json --only sample-increment
+
+should "keep PORT at 3000 after restart" "PORT: 3000" 2
+should "keep PORT at 3001 after restart" "PORT: 3001" 2
+
 $pm2 delete all
 
 echo '-------- FORK MODE TEST -------'
@@ -121,3 +131,13 @@ should "start one process with NODE_APP_INSTANCE at 0" "NODE_APP_INSTANCE: 0" 1
 should "start one process with NODE_APP_INSTANCE at 1" "NODE_APP_INSTANCE: 1" 1
 should "start one process with PORT at 3000" "PORT: 3000" 2
 should "start one process with PORT at 3001" "PORT: 3001" 2
+
+$pm2 reload ecosystem.json --only sample-increment-fork --update-env
+
+should "keep PORT at 3000 after reload" "PORT: 3000" 2
+should "keep PORT at 3001 after reload" "PORT: 3001" 2
+
+$pm2 restart ecosystem.json --only sample-increment-fork
+
+should "keep PORT at 3000 after restart" "PORT: 3000" 2
+should "keep PORT at 3001 after restart" "PORT: 3001" 2
