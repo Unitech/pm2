@@ -41,13 +41,18 @@ jobs:
           # 移动生成的压缩包到根目录方便上传
           mv dist/pm2-v*.tar.gz ./pm2-portable.tar.gz
 
+      - name: Install ldid
+        # pkg 在 Linux 上交叉构建 macOS arm64 时，用 ldid 做 ad-hoc 签名；未签名的 arm64 二进制无法在 Apple Silicon 上运行
+        run: sudo apt-get update && sudo apt-get install -y ldid
+
       - name: Build Single Binaries (pkg)
         run: |
-          # macOS arm64 在 build-macos 作业中构建，以便使用 codesign 签名
-          npx pkg . --targets node18-linux-x64,node18-win-x64 --out-path ./binaries
+          npx pkg . --out-path ./binaries
           # 重命名以便识别
           mv binaries/pm2-linux binaries/pm2-linux-x64
+          mv binaries/pm2-macos binaries/pm2-macos-arm64
           mv binaries/pm2-win.exe binaries/pm2-win-x64.exe
+          file binaries/pm2-macos-arm64 | grep -q arm64
 
       - name: Create GitHub Release
         id: create_release
@@ -60,39 +65,7 @@ jobs:
           files: |
             pm2-portable.tar.gz
             binaries/pm2-linux-x64
+            binaries/pm2-macos-arm64
             binaries/pm2-win-x64.exe
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  build-macos:
-    name: Build macOS arm64 Binary
-    needs: build
-    runs-on: macos-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 18
-          cache: 'npm'
-
-      - name: Install Dependencies
-        run: npm install
-
-      - name: Build macOS arm64 Binary (pkg)
-        run: |
-          # pkg 在 macOS 上会用 codesign 对 arm64 二进制做 ad-hoc 签名
-          npx pkg . --targets node18-macos-arm64 --output ./binaries/pm2-macos-arm64
-          lipo -archs ./binaries/pm2-macos-arm64 | grep -qx arm64
-          codesign --verify ./binaries/pm2-macos-arm64
-          ./binaries/pm2-macos-arm64 --version
-
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          files: binaries/pm2-macos-arm64
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
