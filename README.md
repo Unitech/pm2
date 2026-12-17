@@ -62,7 +62,7 @@ See [Global timezone](docs/timezone.md) for validation, scope, immediate cron re
 从 发版下载 二进制
 https://github.com/weizhoublue/pm2/releases
 
-mv pm2-macos-x64  pm2
+mv pm2-macos-arm64  pm2
 chmod +x pm2
 sudo rm -f /usr/local/bin/pm2
 sudo mv pm2 /usr/local/bin/pm2
