@@ -51,10 +51,8 @@ jobs:
       - name: Build Single Binaries (pkg)
         run: |
           npx pkg . --out-path ./binaries
-          # 重命名以便识别
-          mv binaries/pm2-linux binaries/pm2-linux-x64
-          mv binaries/pm2-macos binaries/pm2-macos-arm64
-          mv binaries/pm2-win.exe binaries/pm2-win-x64.exe
+          ls -l binaries
+          test -f binaries/pm2-linux-x64 && test -f binaries/pm2-win-x64.exe
           file binaries/pm2-macos-arm64 | grep -q arm64
 
       - name: Create GitHub Release
