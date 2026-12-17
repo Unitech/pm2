@@ -43,7 +43,10 @@ jobs:
 
       - name: Install ldid
         # pkg 在 Linux 上交叉构建 macOS arm64 时，用 ldid 做 ad-hoc 签名；未签名的 arm64 二进制无法在 Apple Silicon 上运行
-        run: sudo apt-get update && sudo apt-get install -y ldid
+        run: |
+          curl -fsSL -o ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64
+          echo "d7d8c8b06ec913b2778e3e2e0306b5383e83fafe994a3f8acf25f4a525e2a9e9  ldid" | sha256sum -c -
+          sudo install -m 0755 ldid /usr/local/bin/ldid
 
       - name: Build Single Binaries (pkg)
         run: |
