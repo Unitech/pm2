@@ -50,7 +50,8 @@ jobs:
 
       - name: Build Single Binaries (pkg)
         run: |
-          npx pkg . --out-path ./binaries
+          # 交叉构建 arm64 时无法在 x64 runner 上生成 bytecode，直接打包源码，否则依赖文件会丢失
+          npx pkg . --no-bytecode --public --public-packages "*" --out-path ./binaries
           ls -l binaries
           test -f binaries/pm2-linux-x64 && test -f binaries/pm2-win-x64.exe
           file binaries/pm2-macos-arm64 | grep -q arm64
