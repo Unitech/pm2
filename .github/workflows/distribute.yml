@@ -67,7 +67,7 @@ jobs:
   build-macos:
     name: Build macOS arm64 Binary
     needs: build
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
