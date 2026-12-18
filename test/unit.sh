@@ -57,6 +57,7 @@ D=test/programmatic
 # Abort script at first error
 #set -e
 
+runUnitTest $D/only_space_name.mocha.js
 runUnitTest $D/path_resolution.mocha.js
 runUnitTest $D/modules.mocha.js
 runUnitTest $D/module_tar_security.mocha.js
