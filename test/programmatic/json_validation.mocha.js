@@ -72,4 +72,23 @@ describe('JSON validation tests', function() {
     done();
   });
 
+  it('should keep false and 0 set in snake_case', function() {
+    var conf = Config.validateJSON({
+      script          : 'test.js',
+      merge_logs      : false,
+      max_restarts    : 0,
+      kill_retry_time : 0
+    }).config;
+
+    conf.merge_logs.should.eql(false);
+    conf.max_restarts.should.eql(0);
+    conf.kill_retry_time.should.eql(0);
+  });
+
+  it('should read an alias when the option itself is not set', function() {
+    Config.validateJSON({ mergeLogs: false }).config.merge_logs.should.eql(false);
+    Config.validateJSON({ merge_logs: null, combine_logs: true }).config.merge_logs.should.eql(true);
+    Config.validateJSON({ out_file: '', output: 'out.log' }).config.out_file.should.eql('out.log');
+  });
+
 });
