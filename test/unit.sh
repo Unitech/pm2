@@ -118,6 +118,7 @@ runUnitTest $D/issue_6178_late_ready_during_stop.mocha.js
 runUnitTest $D/stale_tree_pids.mocha.js
 runUnitTest $D/http_interface.mocha.js
 runUnitTest $D/sysmetrics.mocha.js
+runUnitTest $D/issue_4549_windows_hide_restart.mocha.js
 
 D=test/interface
 
