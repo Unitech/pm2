@@ -85,6 +85,22 @@ describe('JSON validation tests', function() {
     conf.kill_retry_time.should.eql(0);
   });
 
+  it('should ignore false, 0 and NaN for an option that does not accept them', function() {
+    var ret = Config.validateJSON({
+      script             : 'test.js',
+      cron_restart       : false,
+      ignore_watch       : false,
+      max_memory_restart : false,
+      out_file           : false,
+      node_args          : false,
+      min_uptime         : 0,
+      max_restarts       : NaN
+    });
+
+    ret.errors.should.eql([]);
+    ret.config.should.eql(Config.validateJSON({ script: 'test.js' }).config);
+  });
+
   it('should read an alias when the option itself is not set', function() {
     Config.validateJSON({ mergeLogs: false }).config.merge_logs.should.eql(false);
     Config.validateJSON({ merge_logs: null, combine_logs: true }).config.merge_logs.should.eql(true);
