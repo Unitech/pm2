@@ -1,8 +1,50 @@
 
 var assert = require('assert');
+var fs = require('fs');
+var os = require('os');
+var path = require('path');
 var Utility = require('../../lib/Utility.js');
 
 describe('Utility', function() {
+  describe('.findPackageVersion', function () {
+    var root;
+    var bin;
+    var entry;
+
+    beforeEach(function() {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'pm2-version-'));
+      var app = path.join(root, 'lib', 'node_modules', 'demo');
+      bin = path.join(app, 'bin');
+      entry = path.join(bin, 'demo');
+      fs.mkdirSync(bin, { recursive: true });
+      fs.writeFileSync(path.join(root, 'package.json'), '{"version":"0.40.1"}');
+      fs.writeFileSync(path.join(app, 'package.json'), '{"version":"1.81.4"}');
+      fs.writeFileSync(entry, '');
+    });
+
+    afterEach(function() {
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    it('uses the package owning a linked executable, not the install prefix', function() {
+      var prefixBin = path.join(root, 'bin');
+      var command = path.join(prefixBin, 'demo');
+      if (process.platform === 'win32') {
+        // Directory junctions work without permission to create file symlinks.
+        fs.symlinkSync(bin, prefixBin, 'junction');
+      } else {
+        fs.mkdirSync(prefixBin);
+        fs.symlinkSync(path.relative(prefixBin, entry), command);
+      }
+      assert.strictEqual(Utility.findPackageVersion(command), '1.81.4');
+    });
+
+    it('still finds the nearest package for ordinary and missing files', function() {
+      assert.strictEqual(Utility.findPackageVersion(entry), '1.81.4');
+      assert.strictEqual(Utility.findPackageVersion(path.join(bin, 'missing')), '1.81.4');
+    });
+  });
+
   describe('.getCanonicModuleName', function () {
     it('should get null without invalid parameters', function() {
       assert(Utility.getCanonicModuleName() === null);
