@@ -57,6 +57,6 @@ describe('ecosystem --only selection', function() {
   });
 
   it('preserves comma-separated selections', function() {
-    selects('Ramesh,echo', ['Ramesh', 'echo']);
+    selects('Ramesh,,echo', ['Ramesh', 'echo']);
   });
 });
