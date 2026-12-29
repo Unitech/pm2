@@ -55,6 +55,7 @@ runUnitTest $D/instances.mocha.js
 runUnitTest $D/reload-locker.mocha.js
 runUnitTest $D/filter_env.mocha.js
 runUnitTest $D/resurect_state.mocha.js
+runUnitTest $D/issue_5218_pid_path.mocha.js
 runUnitTest $D/programmatic.js
 runUnitTest $D/namespace.mocha.js
 runUnitTest $D/auto_restart.mocha.js

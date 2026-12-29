@@ -66,6 +66,22 @@ describe('#5218 pid path keeps a trailing number', function() {
     });
   });
 
+  it('should keep the number when instance_var sets restart_time before launch', function(done) {
+    pm2.start({
+      script       : './echo.js',
+      name         : 'app-2020',
+      exec_mode    : 'fork',
+      instances    : 2,
+      instance_var : 'restart_time'
+    }, function(err) {
+      should(err).be.null();
+      checkPidPaths(BASE, 2, function(err) {
+        if (err) return done(err);
+        pm2.delete('app-2020', done);
+      });
+    });
+  });
+
   it('should keep the number of an app name', function(done) {
     pm2.start({
       script    : './echo.js',
