@@ -1,6 +1,7 @@
 
 var PM2 = require('../..');
 var God = require('../../lib/God');
+var EventEmitter = require('events').EventEmitter;
 var numCPUs = require('os').cpus().length;
 var fs = require('fs');
 var path = require('path');
@@ -74,6 +75,57 @@ function deleteAll(data, cb) {
   });
 }
 
+
+describe('God process exit codes', function() {
+  function exitEnv(mode, code, signal, stopExitCodes) {
+    var method = mode === 'cluster_mode' ? 'nodeApp' : 'forkMode';
+    var launch = God[method];
+    var worker = new EventEmitter();
+    God[method] = function(env, cb) {
+      worker.pm2_env = env;
+      worker.process = { pid: 0 };
+      cb(null, worker);
+    };
+
+    try {
+      God.executeApp({
+        pm_id: 'exit-test',
+        name: 'test',
+        exec_mode: mode,
+        autostart: true,
+        autorestart: !!stopExitCodes,
+        stop_exit_codes: stopExitCodes,
+        vizion: false,
+        pm_exec_path: __filename
+      });
+      if (mode === 'cluster_mode') worker.emit('online');
+      worker.emit('exit', code, signal);
+      return worker.pm2_env;
+    } finally {
+      if (worker.pm2_env) clearTimeout(worker.pm2_env.restart_task);
+      God[method] = launch;
+      delete God.clusters_db['exit-test'];
+    }
+  }
+
+  it('reports SIGABRT as a non-zero exit status in fork mode', function() {
+    exitEnv('fork_mode', null, 'SIGABRT').exit_code.should.equal(134);
+  });
+
+  it('reports SIGTERM as a non-zero exit status in cluster mode', function() {
+    exitEnv('cluster_mode', null, 'SIGTERM').exit_code.should.equal(143);
+  });
+
+  it('preserves ordinary exit codes', function() {
+    exitEnv('cluster_mode', 0, null).exit_code.should.equal(0);
+    exitEnv('fork_mode', 42, null).exit_code.should.equal(42);
+  });
+
+  it('matches stop_exit_codes against the signal status', function() {
+    should.exist(exitEnv('fork_mode', null, 'SIGABRT', [0]).restart_task);
+    should.not.exist(exitEnv('fork_mode', null, 'SIGABRT', [134]).restart_task);
+  });
+});
 
 describe('God', function() {
   this.timeout(30000);
