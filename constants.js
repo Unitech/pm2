@@ -102,9 +102,6 @@ var csts = {
   WORKER_INTERVAL         : process.env.PM2_WORKER_INTERVAL || 30000,
   KILL_TIMEOUT            : process.env.PM2_KILL_TIMEOUT || 1600,
   KILL_RETRY_TIME         : process.env.PM2_KILL_RETRY_TIME || 100,
-  // Grace period after SIGKILL before reporting the process unkillable.
-  // Deliberately independent of PM2_KILL_TIMEOUT / kill_timeout, which only
-  // bound the graceful phase before SIGKILL (#6119).
   SIGKILL_TIMEOUT         : 1600,
   KILL_SIGNAL             : process.env.PM2_KILL_SIGNAL || 'SIGINT',
   KILL_USE_MESSAGE        : process.env.PM2_KILL_USE_MESSAGE || false,

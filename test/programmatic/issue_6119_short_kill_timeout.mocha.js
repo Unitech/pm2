@@ -1,13 +1,3 @@
-/**
- * Issue #6119 - with `kill_timeout` below the default `kill_retry_time`
- * (100ms), processIsDead armed its liveness interval (100ms) after its
- * timeout (80ms). The timeout fired first, sent SIGKILL and waited another
- * kill_timeout with the same ordering: it could report "could not be killed"
- * even though the process was dead, leaving the app status `errored` with its
- * old pid still set, so the following restart/start failed ("Process with pid
- * X already exists", masked as "Process 1 not found" before 7.0.4).
- */
-
 process.env.NODE_ENV = 'test';
 
 var PM2    = require('../..');
@@ -19,7 +9,6 @@ var spawnSync = require('child_process').spawnSync;
 
 process.chdir(__dirname);
 
-// Creates the PM2_HOME file structure needed by the in-process God
 var pm2 = new PM2.custom();
 
 function conf(opts) {
@@ -74,8 +63,6 @@ describe('#6119 short kill_timeout', function() {
     var orig_kill = process.kill;
     g.checkProcess = function() { return alive; };
     process.kill = function(pid, signal) {
-      // never send a real signal to the synthetic pid: it may belong to an
-      // unrelated process owned by the same user
       if (pid === 424242) {
         if (signal === 'SIGKILL') alive = false;
         return true;
@@ -108,7 +95,6 @@ describe('#6119 short kill_timeout', function() {
     process.kill = function(pid, signal) {
       if (pid === 424243) {
         if (signal === 'SIGKILL') {
-          // the process exits 200ms after SIGKILL
           setTimeout(function() { alive = false; }, 200);
         }
         return true;
@@ -173,9 +159,6 @@ describe('#6119 short kill_timeout', function() {
       pm_id = proc.pm2_env.pm_id;
       old_pid = proc.process.pid;
 
-      // Report the kill as done immediately while the fixture is still alive
-      // and its exit event is still pending (the fixture exits 150ms after
-      // SIGINT): the stop completes before handleExit runs.
       var orig_killProcess = God.killProcess;
       God.killProcess = function(pid, pm2_env, cb) {
         God.killProcess = orig_killProcess;
@@ -188,11 +171,9 @@ describe('#6119 short kill_timeout', function() {
           should(err).not.be.ok();
           proc.pm2_env.status.should.eql('stopped');
           proc.process.pid.should.eql(0);
-          // the child has not exited yet: handleExit has not run
           isAlive(old_pid).should.be.true();
         } catch(e) { return done(e); }
 
-        // The late exit event must not flip it back online nor arm a restart.
         setTimeout(function() {
           try {
             God.clusters_db[pm_id].pm2_env.status.should.eql('stopped');
@@ -234,7 +215,6 @@ describe('#6119 short kill_timeout', function() {
       }, 3000, function(err) {
         if (err) return done(err);
         try {
-          // the crashed process has been reaped by handleExit
           God.clusters_db[pm_id].process.pid.should.eql(0);
         } catch(e) { return done(e); }
 
@@ -252,6 +232,102 @@ describe('#6119 short kill_timeout', function() {
             } catch(e) { return done(e); }
             done();
           }, 600);
+        });
+      });
+    });
+  });
+
+  it('rejects sending a signal to a process without a pid', function(done) {
+    var c = Common.prepareAppConf({ cwd : process.cwd() }, {
+      script         : '../fixtures/issue-6178-late-ready.js',
+      name           : 'signal-no-pid',
+      exec_mode      : 'fork_mode',
+      instances      : 1,
+      wait_ready     : true,
+      listen_timeout : 3000,
+      restart_delay  : 500,
+      kill_timeout   : 100,
+      autostart      : true,
+      env            : { READY_MS : '10', EXIT_MS : '100' }
+    });
+    if (Array.isArray(c)) c = c[0];
+
+    God.prepare(c, function(err, procs) {
+      if (err) return done(err);
+      pm_id = procs[0].pm2_env.pm_id;
+      God.clusters_db[pm_id].send('crash');
+
+      waitFor(function() {
+        var p = God.clusters_db[pm_id];
+        return p && p.pm2_env.status === 'waiting restart' && p.process.pid === 0 && p;
+      }, 3000, function(err) {
+        if (err) return done(err);
+
+        var orig_kill = process.kill;
+        var killed = [];
+        process.kill = function(pid, signal) {
+          killed.push(pid);
+          if (pid <= 0) throw new Error('nonpositive pid');
+          return orig_kill.apply(process, arguments);
+        };
+
+        God.sendSignalToProcessId({ process_id : pm_id, signal : 'SIGTERM' }, function(err) {
+          process.kill = orig_kill;
+          try {
+            should(err).be.ok();
+            killed.should.eql([]);
+          } catch(e) { return done(e); }
+          done();
+        });
+      });
+    });
+  });
+
+  it('does not orphan a manually started worker during restart_delay', function(done) {
+    var c = Common.prepareAppConf({ cwd : process.cwd() }, {
+      script         : '../fixtures/issue-6178-late-ready.js',
+      name           : 'restart-delay-start',
+      exec_mode      : 'fork_mode',
+      instances      : 1,
+      wait_ready     : true,
+      listen_timeout : 3000,
+      restart_delay  : 500,
+      kill_timeout   : 100,
+      autostart      : true,
+      env            : { READY_MS : '10', EXIT_MS : '100' }
+    });
+    if (Array.isArray(c)) c = c[0];
+
+    God.prepare(c, function(err, procs) {
+      if (err) return done(err);
+      pm_id = procs[0].pm2_env.pm_id;
+      God.clusters_db[pm_id].send('crash');
+
+      waitFor(function() {
+        var p = God.clusters_db[pm_id];
+        return p && p.pm2_env.status === 'waiting restart' && p.process.pid === 0 && p;
+      }, 3000, function(err) {
+        if (err) return done(err);
+
+        God.startProcessId(pm_id, function(err) {
+          if (err) return done(err);
+          var started_pid = God.clusters_db[pm_id].process.pid;
+          try {
+            started_pid.should.be.above(0);
+            God.clusters_db[pm_id].pm2_env.status.should.eql('online');
+          } catch(e) { return done(e); }
+
+          setTimeout(function() {
+            try {
+              God.clusters_db[pm_id].process.pid.should.eql(started_pid);
+              God.clusters_db[pm_id].pm2_env.status.should.eql('online');
+              isAlive(started_pid).should.be.true();
+            } catch(e) {
+              try { process.kill(started_pid, 'SIGKILL'); } catch(e2) {}
+              return done(e);
+            }
+            done();
+          }, 700);
         });
       });
     });

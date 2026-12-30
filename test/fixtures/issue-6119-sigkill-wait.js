@@ -1,7 +1,3 @@
-/**
- * Run with PM2_KILL_TIMEOUT=1: the post-SIGKILL wait must keep its own
- * minimum grace period instead of shrinking to 1ms (#6119).
- */
 var cst = require('../../constants.js');
 
 if (Number(cst.KILL_TIMEOUT) !== 1) {
@@ -19,7 +15,6 @@ g.checkProcess = function() { return alive; };
 process.kill = function(pid, signal) {
   if (pid === 424243) {
     if (signal === 'SIGKILL') {
-      // the process exits 200ms after SIGKILL
       setTimeout(function() { alive = false; }, 200);
     }
     return true;
