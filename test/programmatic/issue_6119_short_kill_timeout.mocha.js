@@ -61,7 +61,12 @@ describe('#6119 short kill_timeout', function() {
     var orig_kill = process.kill;
     g.checkProcess = function() { return alive; };
     process.kill = function(pid, signal) {
-      if (signal === 'SIGKILL') alive = false;
+      // never send a real signal to the synthetic pid: it may belong to an
+      // unrelated process owned by the same user
+      if (pid === 424242) {
+        if (signal === 'SIGKILL') alive = false;
+        return true;
+      }
       return orig_kill.apply(process, arguments);
     };
 
@@ -78,6 +83,96 @@ describe('#6119 short kill_timeout', function() {
       } catch(e) { return done(e); }
       done();
     });
+  });
+
+  it('caps the post-SIGKILL polling delay when kill_retry_time is huge', function(done) {
+    var g = { clusters_db: {} };
+    require('../../lib/God/Methods.js')(g);
+
+    var alive = true;
+    var orig_kill = process.kill;
+    g.checkProcess = function() { return alive; };
+    process.kill = function(pid, signal) {
+      if (pid === 424243) {
+        if (signal === 'SIGKILL') {
+          // the process exits 200ms after SIGKILL
+          setTimeout(function() { alive = false; }, 200);
+        }
+        return true;
+      }
+      return orig_kill.apply(process, arguments);
+    };
+
+    var start = Date.now();
+    g.processIsDead(424243, {
+      pm_id           : 1,
+      kill_timeout    : 1,
+      kill_retry_time : 60000,
+      _tree_pids      : [424243]
+    }, function(err, res) {
+      process.kill = orig_kill;
+      try {
+        should(err).not.be.ok();
+        should(res).be.true();
+        (Date.now() - start).should.be.below(1500);
+      } catch(e) { return done(e); }
+      done();
+    });
+  });
+
+  it('does not revive a wait_ready worker stopped before its exit event', function(done) {
+    var c = Common.prepareAppConf({ cwd : process.cwd() }, {
+      script         : '../fixtures/issue-6178-late-ready.js',
+      name           : 'stopped-before-exit',
+      exec_mode      : 'fork_mode',
+      instances      : 1,
+      wait_ready     : true,
+      listen_timeout : 3000,
+      kill_timeout   : 80,
+      autostart      : true,
+      env            : { READY_MS : '5000', EXIT_MS : '150' }
+    });
+    if (Array.isArray(c)) c = c[0];
+
+    var orig_check = God.checkProcess;
+    var old_pid;
+
+    function onBooted(packet) {
+      if (!packet || packet.raw !== 'booted') return;
+      if (!packet.process || packet.process.name !== 'stopped-before-exit') return;
+      God.bus.removeListener('process:msg', onBooted);
+
+      var proc = God.findByName('stopped-before-exit')[0];
+      if (!proc) return done(new Error('worker not found'));
+      pm_id = proc.pm2_env.pm_id;
+      old_pid = proc.process.pid;
+
+      // Simulate the OS pid being gone while the child's exit event is still
+      // pending: the stop completes before handleExit runs.
+      God.checkProcess = function() { return false; };
+      God.stopProcessId(pm_id, function(err) {
+        God.checkProcess = orig_check;
+        try {
+          should(err).not.be.ok();
+          proc.pm2_env.status.should.eql('stopped');
+          proc.process.pid.should.eql(0);
+        } catch(e) { return done(e); }
+
+        // The fixture exits 150ms after SIGINT; the late exit event must not
+        // flip it back online nor arm a restart.
+        setTimeout(function() {
+          try {
+            God.clusters_db[pm_id].pm2_env.status.should.eql('stopped');
+            God.clusters_db[pm_id].process.pid.should.eql(0);
+            isAlive(old_pid).should.be.false();
+          } catch(e) { return done(e); }
+          done();
+        }, 500);
+      });
+    }
+
+    God.bus.on('process:msg', onBooted);
+    God.prepare(c, function() {});
   });
 
   [80, 1].forEach(function(timeout) {
