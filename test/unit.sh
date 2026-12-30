@@ -110,6 +110,7 @@ runUnitTest $D/issue_6089_prototype_pollution.mocha.js
 runUnitTest $D/issue_6075_redos.mocha.js
 runUnitTest $D/issue_6073_object_env.mocha.js
 runUnitTest $D/issue_6002_reconnect.mocha.js
+runUnitTest $D/issue_6119_short_kill_timeout.mocha.js
 runUnitTest $D/service_stop.mocha.js
 runUnitTest $D/treekill.mocha.js
 runUnitTest $D/cluster_log_lifecycle.mocha.js

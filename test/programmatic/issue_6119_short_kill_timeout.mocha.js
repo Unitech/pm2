@@ -1,0 +1,104 @@
+/**
+ * Issue #6119 - with `kill_timeout` below the default `kill_retry_time`
+ * (100ms), processIsDead armed its liveness interval (100ms) after its
+ * timeout (80ms). The timeout fired first, sent SIGKILL and waited another
+ * kill_timeout with the same ordering: it could report "could not be killed"
+ * even though the process was dead, leaving the app status `errored` with its
+ * old pid still set, so the following restart/start failed ("Process with pid
+ * X already exists", masked as "Process 1 not found" before 7.0.4).
+ */
+
+process.env.NODE_ENV = 'test';
+
+var PM2    = require('../..');
+var God    = require('../../lib/God');
+var should = require('should');
+var Common = require('../../lib/Common');
+
+process.chdir(__dirname);
+
+// Creates the PM2_HOME file structure needed by the in-process God
+var pm2 = new PM2.custom();
+
+function conf(opts) {
+  var c = Common.prepareAppConf({ cwd: process.cwd() }, Object.assign({
+    script       : '../fixtures/ignore-sigint-ready.js',
+    name         : 'short-kill-timeout',
+    instances    : 1,
+    exec_mode    : 'fork_mode',
+    wait_ready   : true,
+    listen_timeout : 4000
+  }, opts));
+  return Array.isArray(c) ? c[0] : c;
+}
+
+function isAlive(pid) {
+  try { process.kill(pid, 0); return true; }
+  catch(e) { return false; }
+}
+
+describe('#6119 short kill_timeout', function() {
+  this.timeout(15000);
+
+  var pm_id;
+
+  afterEach(function(done) {
+    if (pm_id === undefined || !God.clusters_db[pm_id]) {
+      pm_id = undefined;
+      return done();
+    }
+    God.deleteProcessId(pm_id, function() {
+      pm_id = undefined;
+      done();
+    });
+  });
+
+  it('reports a dead process as killed when kill_timeout < kill_retry_time', function(done) {
+    var g = { clusters_db: {} };
+    require('../../lib/God/Methods.js')(g);
+
+    var alive = true;
+    var orig_kill = process.kill;
+    g.checkProcess = function() { return alive; };
+    process.kill = function(pid, signal) {
+      if (signal === 'SIGKILL') alive = false;
+      return orig_kill.apply(process, arguments);
+    };
+
+    g.processIsDead(424242, {
+      pm_id           : 0,
+      kill_timeout    : 1,
+      kill_retry_time : 100,
+      _tree_pids      : [424242]
+    }, function(err, res) {
+      process.kill = orig_kill;
+      try {
+        should(err).not.be.ok();
+        should(res).be.true();
+      } catch(e) { return done(e); }
+      done();
+    });
+  });
+
+  [80, 1].forEach(function(timeout) {
+    it('restarts a process ignoring SIGINT with kill_timeout=' + timeout, function(done) {
+      God.prepare(conf({ kill_timeout : timeout }), function(err, procs) {
+        if (err) return done(err);
+        pm_id = procs[0].pm2_env.pm_id;
+        var old_pid = God.clusters_db[pm_id].process.pid;
+
+        God.restartProcessId({ id : pm_id }, function(err) {
+          if (err) return done(err);
+          try {
+            God.clusters_db[pm_id].pm2_env.status.should.eql('online');
+            var new_pid = God.clusters_db[pm_id].process.pid;
+            new_pid.should.not.eql(old_pid);
+            isAlive(old_pid).should.be.false();
+            isAlive(new_pid).should.be.true();
+          } catch(e) { return done(e); }
+          done();
+        });
+      });
+    });
+  });
+});
