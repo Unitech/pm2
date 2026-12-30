@@ -14,6 +14,8 @@ var PM2    = require('../..');
 var God    = require('../../lib/God');
 var should = require('should');
 var Common = require('../../lib/Common');
+var path   = require('path');
+var spawnSync = require('child_process').spawnSync;
 
 process.chdir(__dirname);
 
@@ -118,6 +120,20 @@ describe('#6119 short kill_timeout', function() {
       } catch(e) { return done(e); }
       done();
     });
+  });
+
+  it('keeps a minimum SIGKILL grace period with PM2_KILL_TIMEOUT=1', function(done) {
+    var res = spawnSync(process.execPath, [
+      path.resolve(__dirname, '../fixtures/issue-6119-sigkill-wait.js')
+    ], {
+      env     : Object.assign({}, process.env, { PM2_KILL_TIMEOUT : '1' }),
+      encoding: 'utf8',
+      timeout : 5000
+    });
+    try {
+      should(res.status).eql(0, res.stderr || res.stdout);
+    } catch(e) { return done(e); }
+    done();
   });
 
   it('does not revive a wait_ready worker stopped before its exit event', function(done) {
