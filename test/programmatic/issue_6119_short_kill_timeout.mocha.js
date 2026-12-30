@@ -39,6 +39,17 @@ function isAlive(pid) {
   catch(e) { return false; }
 }
 
+function waitFor(pred, ms, cb) {
+  var start = Date.now();
+  (function tick() {
+    var v = pred();
+    if (v) return cb(null, v);
+    if (Date.now() - start > ms)
+      return cb(new Error('timeout'));
+    setTimeout(tick, 25);
+  })();
+}
+
 describe('#6119 short kill_timeout', function() {
   this.timeout(15000);
 
@@ -150,7 +161,6 @@ describe('#6119 short kill_timeout', function() {
     });
     if (Array.isArray(c)) c = c[0];
 
-    var orig_check = God.checkProcess;
     var old_pid;
 
     function onBooted(packet) {
@@ -163,19 +173,26 @@ describe('#6119 short kill_timeout', function() {
       pm_id = proc.pm2_env.pm_id;
       old_pid = proc.process.pid;
 
-      // Simulate the OS pid being gone while the child's exit event is still
-      // pending: the stop completes before handleExit runs.
-      God.checkProcess = function() { return false; };
+      // Report the kill as done immediately while the fixture is still alive
+      // and its exit event is still pending (the fixture exits 150ms after
+      // SIGINT): the stop completes before handleExit runs.
+      var orig_killProcess = God.killProcess;
+      God.killProcess = function(pid, pm2_env, cb) {
+        God.killProcess = orig_killProcess;
+        try { process.kill(pid, 'SIGINT'); } catch(e) {}
+        setImmediate(function() { cb(null, true); });
+      };
+
       God.stopProcessId(pm_id, function(err) {
-        God.checkProcess = orig_check;
         try {
           should(err).not.be.ok();
           proc.pm2_env.status.should.eql('stopped');
           proc.process.pid.should.eql(0);
+          // the child has not exited yet: handleExit has not run
+          isAlive(old_pid).should.be.true();
         } catch(e) { return done(e); }
 
-        // The fixture exits 150ms after SIGINT; the late exit event must not
-        // flip it back online nor arm a restart.
+        // The late exit event must not flip it back online nor arm a restart.
         setTimeout(function() {
           try {
             God.clusters_db[pm_id].pm2_env.status.should.eql('stopped');
@@ -189,6 +206,55 @@ describe('#6119 short kill_timeout', function() {
 
     God.bus.on('process:msg', onBooted);
     God.prepare(c, function() {});
+  });
+
+  it('stops cleanly while waiting for a delayed restart', function(done) {
+    var c = Common.prepareAppConf({ cwd : process.cwd() }, {
+      script         : '../fixtures/issue-6178-late-ready.js',
+      name           : 'restart-delay-stop',
+      exec_mode      : 'fork_mode',
+      instances      : 1,
+      wait_ready     : true,
+      listen_timeout : 3000,
+      restart_delay  : 500,
+      kill_timeout   : 100,
+      autostart      : true,
+      env            : { READY_MS : '10', EXIT_MS : '100' }
+    });
+    if (Array.isArray(c)) c = c[0];
+
+    God.prepare(c, function(err, procs) {
+      if (err) return done(err);
+      pm_id = procs[0].pm2_env.pm_id;
+      God.clusters_db[pm_id].send('crash');
+
+      waitFor(function() {
+        var p = God.clusters_db[pm_id];
+        return p && p.pm2_env.status === 'waiting restart' && p;
+      }, 3000, function(err) {
+        if (err) return done(err);
+        try {
+          // the crashed process has been reaped by handleExit
+          God.clusters_db[pm_id].process.pid.should.eql(0);
+        } catch(e) { return done(e); }
+
+        God.stopProcessId(pm_id, function(err) {
+          try {
+            should(err).not.be.ok();
+            God.clusters_db[pm_id].pm2_env.status.should.eql('stopped');
+            God.clusters_db[pm_id].process.pid.should.eql(0);
+          } catch(e) { return done(e); }
+
+          setTimeout(function() {
+            try {
+              God.clusters_db[pm_id].pm2_env.status.should.eql('stopped');
+              God.clusters_db[pm_id].process.pid.should.eql(0);
+            } catch(e) { return done(e); }
+            done();
+          }, 600);
+        });
+      });
+    });
   });
 
   [80, 1].forEach(function(timeout) {
