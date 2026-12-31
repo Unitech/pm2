@@ -138,6 +138,43 @@ describe('Cluster programmatic tests', function() {
         done();
       });
     });
+
+    it('should scale down by one through the CLI', function(done) {
+      var cli = path.resolve(__dirname, '../../bin/pm2');
+      require('child_process').execFile(process.execPath, [cli, 'scale', 'child', '-1'], function(err) {
+        if (err) return done(err);
+
+        pm2.list(function(err, procs) {
+          should(err).be.null();
+          procs.length.should.eql(1);
+          done();
+        });
+      });
+    });
+
+    it('should scale up by one using a positive increment', function(done) {
+      pm2.scale('child', '+1', function(err) {
+        should(err).be.null();
+
+        pm2.list(function(err, procs) {
+          should(err).be.null();
+          procs.length.should.eql(2);
+          done();
+        });
+      });
+    });
+
+    it('should reject removing more instances than are running', function(done) {
+      pm2.scale('child', '-3', function(err) {
+        should(err).not.be.null();
+
+        pm2.list(function(err, procs) {
+          should(err).be.null();
+          procs.length.should.eql(2);
+          done();
+        });
+      });
+    });
   });
 
   // Skip Becoz Bun
